@@ -31,6 +31,7 @@ L["This is failsafe mode. Will sell only 12 items in one pass. In case of an err
 L["Toggles the automatic selling of junk when the merchant window is opened."] = "Toggles the automatic selling of junk when the merchant window is opened."
 L["Ignore soulbound"] = "Ignore soulbound"
 L["Ignore soulbound and sell/destroy items marked as BoE"] = "Ignore soulbound and sell/destroy items marked as BoE"
+L["Only 1 item stack can be destroyed at the time"] = "Only 1 item stack can be destroyed at a time."
 
 
 if GetLocale() == "ptBR" then
