@@ -8,70 +8,152 @@ local L = addonTable.L
 local _
 
 addon.optionsFrame = {}
+addon.optionsCategoryID = nil
 local options = nil
-local is_classic = _G.WOW_PROJECT_ID ~= _G.WOW_PROJECT_MAINLINE
+
+-- Forever (Camelot) shares Mainline UI/API restrictions; do not treat it as Classic.
+local isForever = _G.WOW_PROJECT_ID == (_G.WOW_PROJECT_CAMELOT or 18)
+local is_modern = (_G.WOW_PROJECT_ID == _G.WOW_PROJECT_MAINLINE) or isForever
 
 local C_Container = _G.C_Container
-if not _G.WOW_PROJECT_ID ~= _G.WOW_PROJECT_WRATH_CLASSIC then
-	addon.sellButton = _G.CreateFrame("Button", nil, MerchantFrame, "UIPanelButtonTemplate")
-	addon.sellButton:SetSize(80, 22)
-else
-	addon.sellButton = _G.CreateFrame("Button", nil, MerchantFrame, "OptionsButtonTemplate")
-end
-
 local IsAddOnLoaded = _G.IsAddOnLoaded or (_G.C_AddOns and _G.C_AddOns.IsAddOnLoaded)
-if IsAddOnLoaded("GnomishVendorShrinker") then
-  addon.sellButton:SetPoint("TOPRIGHT", -23, 0)
-else
-  addon.sellButton:SetPoint("TOPLEFT", 60, -32)
-end
-
-addon.sellButton:SetText(L["Sell Junk"])
-addon.sellButton:SetScript("OnClick", function() SellJunk:Sell() end)
 
 -- upvalues
-local floor = floor
-local mod = mod
-local string_find = string.find
 local pairs = pairs
+local ipairs = ipairs
 local wipe = wipe
+local tonumber = tonumber
+local type = type
+local table_remove = table.remove
 local DeleteCursorItem = DeleteCursorItem
-local GetItemInfo = GetItemInfo
-local PickupContainerItem = C_Container.PickupContainerItem
+local ClearCursor = ClearCursor
+-- Forever/Midnight removed the global GetItemInfo; use C_Item when present.
+local GetItemInfo = (_G.C_Item and _G.C_Item.GetItemInfo) or _G.GetItemInfo
 local PickupMerchantItem = PickupMerchantItem
+local pcall = pcall
 
+local function PickupContainerItem(bag, slot)
+	if C_Container and C_Container.PickupContainerItem then
+		return C_Container.PickupContainerItem(bag, slot)
+	end
+end
+
+-- Forever links look like |cnIQ0:|Hitem:...|h[Name]|h|r (not only |cff......).
+local function ExtractItemName(link)
+	if type(link) ~= "string" or link == "" then
+		return nil
+	end
+	local name = link:match("%[(.-)%]")
+	if name and name ~= "" then
+		return name
+	end
+	return link
+end
+
+local function GetUnitSellPrice(item)
+	if not GetItemInfo then
+		return 0
+	end
+	local info = item.hyperlink or item.itemID
+	if not info then
+		return 0
+	end
+	return select(11, GetItemInfo(info)) or 0
+end
+
+-------------------------------------------------------------
+-- Bag helpers                                              --
+-------------------------------------------------------------
+local function GetBagIDs()
+	local bags = {}
+	local maxBag = 4
+	if Constants and Constants.InventoryConstants and Constants.InventoryConstants.NumBagSlots then
+		maxBag = Constants.InventoryConstants.NumBagSlots
+	elseif _G.NUM_BAG_SLOTS then
+		maxBag = _G.NUM_BAG_SLOTS
+	end
+
+	for bag = 0, maxBag do
+		bags[#bags + 1] = bag
+	end
+
+	local reagent = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+	if reagent and reagent > maxBag then
+		bags[#bags + 1] = reagent
+	end
+
+	return bags
+end
+
+-------------------------------------------------------------
+-- Merchant "Sell Junk" button (deferred until UI exists)   --
+-------------------------------------------------------------
+local function EnsureSellButton()
+	if addon.sellButton or not MerchantFrame or not C_Container then
+		return
+	end
+
+	local template = "UIPanelButtonTemplate"
+	if _G.WOW_PROJECT_ID == _G.WOW_PROJECT_WRATH_CLASSIC then
+		template = "OptionsButtonTemplate"
+	end
+
+	addon.sellButton = CreateFrame("Button", nil, MerchantFrame, template)
+	if template == "UIPanelButtonTemplate" then
+		addon.sellButton:SetSize(80, 22)
+	end
+
+	if IsAddOnLoaded and IsAddOnLoaded("GnomishVendorShrinker") then
+		addon.sellButton:SetPoint("TOPRIGHT", -23, 0)
+	else
+		addon.sellButton:SetPoint("TOPLEFT", 60, -32)
+	end
+
+	addon.sellButton:SetText(L["Sell Junk"])
+	addon.sellButton:SetScript("OnClick", function() addon:Sell() end)
+end
 
 function addon:OnInitialize()
-  self:RegisterChatCommand("selljunk", "HandleSlashCommands")
-  self:RegisterChatCommand("sj", "HandleSlashCommands")
+	self:RegisterChatCommand("selljunk", "HandleSlashCommands")
+	self:RegisterChatCommand("sj", "HandleSlashCommands")
 
-  self.db = LibStub("AceDB-3.0"):New("SellJunkDB")
-  self.db:RegisterDefaults({
-    char = {
-      auto = false,
+	self.db = LibStub("AceDB-3.0"):New("SellJunkDB")
+	self.db:RegisterDefaults({
+		char = {
+			auto = false,
 			max12 = true,
 			printGold = true,
-      showSpam = true
-    },
-    global = {
-      exceptions = {},
-    }
-  })
+			showSpam = true
+		},
+		global = {
+			exceptions = {},
+		}
+	})
 
-  self:PopulateOptions()
-  AceConfigRegistry:RegisterOptionsTable("SellJunk", options)
-  addon.optionsFrame = AceConfigDialog:AddToBlizOptions("SellJunk", nil, nil, "general")
+	self:PopulateOptions()
+	AceConfigRegistry:RegisterOptionsTable("SellJunk", options)
+	addon.optionsFrame, addon.optionsCategoryID = AceConfigDialog:AddToBlizOptions("SellJunk", nil, nil, "general")
 end
 
 function addon:OnEnable()
-  self:RegisterEvent("MERCHANT_SHOW")
+	self:RegisterEvent("MERCHANT_SHOW")
+	self:RegisterEvent("ADDON_LOADED")
 	self.total = 0
+	-- Merchant UI may already be loaded (e.g. after /reload while at a vendor).
+	EnsureSellButton()
+end
+
+function addon:ADDON_LOADED(_, name)
+	if name == "Blizzard_MerchantUI" then
+		EnsureSellButton()
+	end
 end
 
 function addon:MERCHANT_SHOW()
-  if addon.db.char.auto then
-    self:Sell()
-  end
+	EnsureSellButton()
+	if addon.db.char.auto then
+		self:Sell()
+	end
 end
 
 function addon:AddProfit(profit)
@@ -86,40 +168,49 @@ end
 --   - better than grey quality, if it's in exception list --
 -------------------------------------------------------------
 function addon:Sell()
+	if not C_Container then
+		self:Print("SellJunk: C_Container API is unavailable.")
+		return
+	end
+
 	local limit = 0
-  local currPrice
-  local showSpam = addon.db.char.showSpam
-  local max12 = addon.db.char.max12
+	local currPrice
+	local showSpam = addon.db.char.showSpam
+	local max12 = addon.db.char.max12
+	local done = false
 
-  for bag = 0,4 do
-    for slot = 1,C_Container.GetContainerNumSlots(bag) do
-      local item = C_Container.GetContainerItemInfo(bag, slot)
-      if item and item['hyperlink'] then
-				-- is it grey quality item?
-        local grey = item['quality'] == 0
+	for _, bag in ipairs(GetBagIDs()) do
+		for slot = 1, C_Container.GetContainerNumSlots(bag) do
+			local item = C_Container.GetContainerItemInfo(bag, slot)
+			if item and item.hyperlink then
+				local grey = item.quality == 0
 
-        if (grey and (not addon:isException(item))) or ((not grey) and (addon:isException(item))) then
-          currPrice = (select(11, GetItemInfo(item['hyperlink'])) or 0) * item['stackCount']
-          -- this should get rid of problems with grey items, that cant be sell to a vendor
-          if currPrice > 0 then
-            addon:AddProfit(currPrice)
-            PickupContainerItem(bag, slot)
-            PickupMerchantItem()
-            if showSpam then
-              self:Print(L["Sold"]..": ".. item['hyperlink'])
-            end
+				if (grey and (not addon:isException(item))) or ((not grey) and (addon:isException(item))) then
+					currPrice = GetUnitSellPrice(item) * (item.stackCount or 1)
+					-- Skip items with no vendor price (unsellable or not cached yet)
+					if currPrice > 0 and item.hasNoValue ~= true then
+						addon:AddProfit(currPrice)
+						PickupContainerItem(bag, slot)
+						PickupMerchantItem()
+						if showSpam then
+							self:Print(L["Sold"]..": ".. item.hyperlink)
+						end
 
-            if max12 then
-              limit = limit + 1
-              if limit == 12 then
-                return
-              end
-            end
-          end
-        end
-      end
-    end
-  end
+						if max12 then
+							limit = limit + 1
+							if limit >= 12 then
+								done = true
+								break
+							end
+						end
+					end
+				end
+			end
+		end
+		if done then
+			break
+		end
+	end
 
 	if self.db.char.printGold then
 		self:PrintGold()
@@ -133,41 +224,54 @@ end
 --   - better than grey quality, if it's in exception list --
 -------------------------------------------------------------
 function addon:Destroy(count)
-  local limit = 9001 -- it's over NINE THOUSAND!!!
-  if count ~= nil then
-    limit = count
-  end
-	if not is_classic then
+	if not C_Container then
+		self:Print("SellJunk: C_Container API is unavailable.")
+		return
+	end
+
+	local limit = 9001 -- it's over NINE THOUSAND!!!
+	local n = tonumber(count)
+	if n then
+		limit = n
+	end
+	-- Mainline + Forever: only one destroy per call (hardware/protected action limits)
+	if is_modern then
 		limit = 1
 		self:Print(L["Only 1 item stack can be destroyed at the time"])
 	end
 
-  local showSpam = addon.db.char.showSpam
+	local showSpam = addon.db.char.showSpam
 
-  for bag = 0,4 do
-    for slot = 1, C_Container.GetContainerNumSlots(bag) do
-      local item = C_Container.GetContainerItemInfo(bag, slot)
-      if item['hyperlink'] then
-				-- is it grey quality item?
-        local grey = item['quality'] == 0
+	for _, bag in ipairs(GetBagIDs()) do
+		for slot = 1, C_Container.GetContainerNumSlots(bag) do
+			local item = C_Container.GetContainerItemInfo(bag, slot)
+			if item and item.hyperlink then
+				local grey = item.quality == 0
 
-        if (grey and (not addon:isException(item))) or ((not grey) and (addon:isException(item))) then
-          PickupContainerItem(bag, slot)
-					DeleteCursorItem()
-          if showSpam then
-            self:Print(L["Destroyed"]..": "..item['hyperlink'])
-          end
-          limit = limit - 1
-          if limit == 0 then
-            break
-          end
-        end
-      end
-    end
-    if limit == 0 then
-      break
-    end
-  end
+				if (grey and (not addon:isException(item))) or ((not grey) and (addon:isException(item))) then
+					PickupContainerItem(bag, slot)
+					local ok = pcall(DeleteCursorItem)
+					if not ok then
+						if ClearCursor then
+							ClearCursor()
+						end
+						limit = 0
+						break
+					end
+					if showSpam then
+						self:Print(L["Destroyed"]..": "..item.hyperlink)
+					end
+					limit = limit - 1
+					if limit == 0 then
+						break
+					end
+				end
+			end
+		end
+		if limit == 0 then
+			break
+		end
+	end
 
 	if self.db.char.printGold then
 		self:PrintGold()
@@ -176,108 +280,86 @@ function addon:Destroy(count)
 end
 
 function addon:PrintGold()
-  if self.total > 0 then
+	if self.total > 0 then
 		self:Print(L["Gained"]..": "..GetMoneyString(self.total))
 	end
 end
 
 function addon:Add(link)
+	if not link or link == "" then
+		return
+	end
 
 	-- remove all trailing whitespace
 	link = strtrim(link)
-
-	-- extract name from an itemlink
-  local found, _, name = string_find(link, "^|c%x+|H.+|h.(.*)\].+")
-
-	-- if it's not an itemlink, guess it's name of an item
-	if not found then
-		name = link
+	if link == "" then
+		return
 	end
 
-  local exceptions = self.db.global.exceptions
-  for k,v in pairs(exceptions) do
-    if v == name or v == link then
-      return
-    end
-  end
+	local name = ExtractItemName(link)
+	if not name then
+		return
+	end
 
-  -- append name of the item to global exception list
-  exceptions[#exceptions + 1] = name
-  self:Print(L["Added"] .. ": " .. link)
+	local exceptions = self.db.global.exceptions
+	for _, v in pairs(exceptions) do
+		if v == name or v == link then
+			return
+		end
+	end
+
+	-- append name of the item to global exception list
+	exceptions[#exceptions + 1] = name
+	self:Print(L["Added"] .. ": " .. link)
 end
 
 function addon:Rem(link)
-	-- remove all trailing whitespace
-	link = strtrim(link)
-
-	-- extract name from an itemlink
-  local isLink, _, name = string_find(link, "^|c%x+|H.+|h.(.*)\].+")
-
-	-- if it's not an itemlink, guess it's name of an item
-	if not isLink then
-		name = link
+	if not link or link == "" then
+		return
 	end
 
-  -- looping through exceptions
-  local found = false
-  local exception
-  local exceptions = self.db.global.exceptions
-  for k,v in pairs(exceptions) do
-    found = false
-    -- comparing exception list entry with given name
-    if v:lower() == name:lower() then
-      found = true
-    end
+	-- remove all trailing whitespace
+	link = strtrim(link)
+	if link == "" then
+		return
+	end
 
-    -- extract name from itemlink (only for compatibility with old saved variables)
-    isLink, _, exception = string_find(v, "^|c%x+|H.+|h.(.*)\].+")
-    if isLink then
-      -- comparing exception list entry with given name
-      if exception:lower() == name:lower() then
-        found = true
-      end
-    end
+	local name = ExtractItemName(link)
+	if not name then
+		return
+	end
 
-    if found then
-      if exceptions[k + 1] then
-        exceptions[k] = exceptions[k + 1]
-      else
-        exceptions[k] = nil
-      end
-      self:Print(L["Removed"]..": "..link)
-      break
-    end
-  end
+	local nameLower = name:lower()
+	local exceptions = self.db.global.exceptions
+	for k, v in pairs(exceptions) do
+		if type(v) == "string" then
+			local entryName = ExtractItemName(v)
+			if entryName and entryName:lower() == nameLower then
+				table_remove(exceptions, k)
+				self:Print(L["Removed"]..": "..link)
+				break
+			end
+		end
+	end
 end
 
 function addon:isException(item)
-	local exception = nil
-	local link = item['hyperlink']
-
-	-- extracting name of an item from the itemlink
-	local isLink, _, name = string_find(link, "^|c%x+|H.+|h.(.*)\].+")
-
-	-- it's not an itemlink, so guess it's name of the item
-	if not isLink then
-		name = link
+	if not item or not item.hyperlink then
+		return false
 	end
 
-  local exceptions = self.db.global.exceptions
+	local name = ExtractItemName(item.hyperlink)
+	if not name then
+		return false
+	end
+
+	local nameLower = name:lower()
+	local exceptions = self.db.global.exceptions
 	if exceptions then
-
-		-- looping through global exceptions
-		for k,v in pairs(exceptions) do
-
-			-- comparing exception list entry with given name
-			if v:lower() == name:lower() then
-				return true
-			end
-
-			-- extract name from itemlink (only for compatibility with old saved variables)
-			isLink, _, exception = string_find(v, "^|c%x+|H.+|h.(.*)\].+")
-			if isLink then
-				-- comparing exception list entry with given name
-				if exception:lower() == name:lower() then
+		for _, v in pairs(exceptions) do
+			if type(v) == "string" then
+				local entryName = ExtractItemName(v)
+				if entryName and entryName:lower() == nameLower then
 					return true
 				end
 			end
@@ -289,29 +371,37 @@ function addon:isException(item)
 end
 
 function addon:ClearDB()
-  wipe(self.db.global.exceptions)
-  self:Print(L["Exceptions succesfully cleared."])
+	wipe(self.db.global.exceptions)
+	self:Print(L["Exceptions succesfully cleared."])
+end
+
+function addon:OpenOptions()
+	if Settings and Settings.OpenToCategory and addon.optionsCategoryID then
+		Settings.OpenToCategory(addon.optionsCategoryID)
+	elseif AceConfigDialog then
+		AceConfigDialog:Open("SellJunk")
+	end
 end
 
 function addon:HandleSlashCommands(input)
-  local arg1, arg2 = self:GetArgs(input, 2, 1, input)
-  if arg1 == 'destroy' then
-    self:Destroy(arg2)
-  elseif arg1 == 'add' and arg2 ~= nil then
-    if arg2:find('|Hitem') == nil then
-      self:Print(L["Command accepts only itemlinks."])
-    else
-      self:Add(arg2, true)
-    end
-  elseif (arg1 == 'rem' or arg1 == 'remove') and arg2 ~= nil then
-    if arg2:find('|Hitem') == nil then
-      self:Print(L["Command accepts only itemlinks."])
-    else
-      self:Rem(arg2, true)
-    end
-  else
-    InterfaceOptionsFrame_OpenToCategory(addon.optionsFrame)
-  end
+	local arg1, arg2 = self:GetArgs(input, 2, 1, input)
+	if arg1 == 'destroy' then
+		self:Destroy(arg2)
+	elseif arg1 == 'add' and arg2 ~= nil then
+		if arg2:find('|Hitem') == nil then
+			self:Print(L["Command accepts only itemlinks."])
+		else
+			self:Add(arg2)
+		end
+	elseif (arg1 == 'rem' or arg1 == 'remove') and arg2 ~= nil then
+		if arg2:find('|Hitem') == nil then
+			self:Print(L["Command accepts only itemlinks."])
+		else
+			self:Rem(arg2)
+		end
+	else
+		self:OpenOptions()
+	end
 end
 
 function addon:PopulateOptions()
@@ -337,7 +427,7 @@ function addon:PopulateOptions()
 							name 	= L["Automatically sell junk"],
 							desc 	= L["Toggles the automatic selling of junk when the merchant window is opened."],
 							get 	= function() return addon.db.char.auto end,
-							set 	= function() self.db.char.auto = not self.db.char.auto end,
+							set 	= function() addon.db.char.auto = not addon.db.char.auto end,
 						},
 						divider2 = {
 							order	= 3,
@@ -351,7 +441,7 @@ function addon:PopulateOptions()
 							name  = L["Sell max. 12 items"],
 							desc  = L["This is failsafe mode. Will sell only 12 items in one pass. In case of an error, all items can be bought back from vendor."],
 							get 	= function() return addon.db.char.max12 end,
-							set 	= function() self.db.char.max12 = not self.db.char.max12 end,
+							set 	= function() addon.db.char.max12 = not addon.db.char.max12 end,
 						},
 						divider3 = {
 							order	= 5,
@@ -364,21 +454,21 @@ function addon:PopulateOptions()
 							name  = L["Show gold gained"],
 							desc  = L["Shows gold gained from selling trash."],
 							get 	= function() return addon.db.char.printGold end,
-							set 	= function() self.db.char.printGold = not self.db.char.printGold end,
+							set 	= function() addon.db.char.printGold = not addon.db.char.printGold end,
 						},
-                        divider4 = {
-                            order	= 7,
-                            type	= "description",
-                            name	= "",
-                        },
-                        showSpam = {
-                            order = 8,
-                            type  = "toggle",
-                            name  = L["Show 'item sold' spam"],
-                            desc  = L["Prints itemlinks to chat, when automatically selling items."],
-                            get   = function() return addon.db.char.showSpam end,
-                            set   = function() addon.db.char.showSpam = not addon.db.char.showSpam end,
-                        },
+						divider4 = {
+							order	= 7,
+							type	= "description",
+							name	= "",
+						},
+						showSpam = {
+							order = 8,
+							type  = "toggle",
+							name  = L["Show 'item sold' spam"],
+							desc  = L["Prints itemlinks to chat, when automatically selling items."],
+							get   = function() return addon.db.char.showSpam end,
+							set   = function() addon.db.char.showSpam = not addon.db.char.showSpam end,
+						},
 						divider5 = {
 							order	= 9,
 							type	= "header",
@@ -388,7 +478,7 @@ function addon:PopulateOptions()
 							order	= 10,
 							type 	= "execute",
 							name 	= L["Clear"],
-              desc  = L["Removes all exceptions."],
+							desc  = L["Removes all exceptions."],
 							func 	= function() addon:ClearDB() end,
 						},
 						divider6 = {
