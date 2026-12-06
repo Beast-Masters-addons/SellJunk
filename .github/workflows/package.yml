@@ -29,8 +29,10 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: SellJunk-${{ github.head_ref || github.ref_name }}
-          path: ${{ github.workspace }}/locale
+          name: SellJunk-locale-${{ github.head_ref || github.ref_name }}
+          path: |
+            ${{ github.workspace }}/locale-po/*.lua
+            ${{ github.workspace }}/locale-po/locale.xml
 
   build:
     runs-on: ubuntu-latest
@@ -47,7 +49,7 @@ jobs:
 
       - uses: actions/download-artifact@v7
         with:
-          name: SellJunk-${{ github.head_ref || github.ref_name }}
+          name: SellJunk-locale-${{ github.head_ref || github.ref_name }}
           path: ${{ github.workspace }}/locale
 
       - name: Git add locale
