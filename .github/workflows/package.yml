@@ -19,13 +19,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: 'true'
+          repository: 'Beast-Masters-addons/wowlate'
+
+      - uses: actions/checkout@v7
 
       - name: Convert translations
         run: |
-          pip install polib requests wlc
-          python po_to_lua.py ${{ github.workspace }}/locale-po
-        working-directory: ${{ github.workspace }}/build_utils
+          pip install poetry
+          poetry install
+          poetry run python po_to_ace.py ${{ github.workspace }}/locale-po
+        working-directory: ${{ github.workspace }}/wowlate
 
       - uses: actions/upload-artifact@v7
         with:
