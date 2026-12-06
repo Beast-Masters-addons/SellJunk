@@ -30,7 +30,7 @@ jobs:
       - name: Convert translations
         run: |
           pip install poetry
-          poetry install
+          poetry update
           poetry run python po_to_ace.py ${{ github.workspace }}/addon/locale-po
 
       - uses: actions/upload-artifact@v7
