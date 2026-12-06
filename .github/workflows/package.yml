@@ -22,20 +22,21 @@ jobs:
           repository: 'Beast-Masters-addons/wowlate'
 
       - uses: actions/checkout@v7
+        with:
+          path: 'addon'
 
       - name: Convert translations
         run: |
           pip install poetry
           poetry install
-          poetry run python po_to_ace.py ${{ github.workspace }}/locale-po
+          poetry run python po_to_ace.py ${{ github.workspace }}/addon/locale-po
         working-directory: ${{ github.workspace }}/wowlate
 
       - uses: actions/upload-artifact@v7
         with:
           name: SellJunk-locale-${{ github.head_ref || github.ref_name }}
           path: |
-            ${{ github.workspace }}/locale-po/*.lua
-            ${{ github.workspace }}/locale-po/locale.xml
+            ${{ github.workspace }}/addon/locale
 
   build:
     runs-on: ubuntu-latest
