@@ -17,11 +17,13 @@ jobs:
   translations:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - name: 'Checkout translation tools'
+        uses: actions/checkout@v7
         with:
           repository: 'Beast-Masters-addons/wowlate'
 
-      - uses: actions/checkout@v7
+      - name: 'Checkout addon'
+        uses: actions/checkout@v7
         with:
           path: 'addon'
 
@@ -30,7 +32,6 @@ jobs:
           pip install poetry
           poetry install
           poetry run python po_to_ace.py ${{ github.workspace }}/addon/locale-po
-        working-directory: ${{ github.workspace }}/wowlate
 
       - uses: actions/upload-artifact@v7
         with:
