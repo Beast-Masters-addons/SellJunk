@@ -12,7 +12,7 @@ SellJunk sells all junk to the vendors. This includes all grey items and user sp
   * Will destroy x pieces of junk in inventory
 
 ### Localization:
-If you'd like to add/update localizations, do so [here](http://www.wowace.com/projects/sell-junk/localization/).
+If you'd like to add/update localizations, do so [here](https://weblate.quadduo.net/projects/selljunk/).
 
 ### Bugs / Suggestions:
 If you have encountered any problem, or if you think there's something missing. Feel free to [open an issue](https://github.com/Beast-Masters-addons/SellJunk/issues).
