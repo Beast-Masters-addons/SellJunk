@@ -23,7 +23,7 @@ jobs:
 
       - name: Convert translations
         run: python po_to_lua.py ${{ github.workspace }}/locale-po
-        working-directory: ${{ github.workspace }}/build-utils
+        working-directory: ${{ github.workspace }}/build_utils
 
       - uses: actions/upload-artifact@v7
         with:
@@ -32,6 +32,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    needs: translations
 
     env:
       CF_API_KEY: ${{ secrets.CF_API_KEY }}
