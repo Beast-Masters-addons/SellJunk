@@ -14,8 +14,34 @@ on:
   workflow_dispatch:
 
 jobs:
+  translations:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 'Checkout translation tools'
+        uses: actions/checkout@v7
+        with:
+          repository: 'Beast-Masters-addons/wowlate'
+
+      - name: 'Checkout addon'
+        uses: actions/checkout@v7
+        with:
+          path: 'addon'
+
+      - name: Convert translations
+        run: |
+          pip install poetry
+          poetry update
+          poetry run python po_to_ace.py ${{ github.workspace }}/addon/locale-po
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SellJunk-locale-${{ github.head_ref || github.ref_name }}
+          path: |
+            ${{ github.workspace }}/addon/locale
+
   build:
     runs-on: ubuntu-latest
+    needs: translations
 
     env:
       CF_API_KEY: ${{ secrets.CF_API_KEY }}
@@ -25,6 +51,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: SellJunk-locale-${{ github.head_ref || github.ref_name }}
+          path: ${{ github.workspace }}/locale
+
+      - name: Git add locale
+        run: git add -f locale
 
       - name: WoW Packager
         uses: BigWigsMods/packager@v2

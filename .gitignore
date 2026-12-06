@@ -1,3 +1,5 @@
 .idea
 libs
 build.sh
+locale
+.release

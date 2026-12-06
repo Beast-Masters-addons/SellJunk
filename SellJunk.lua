@@ -3,8 +3,7 @@ local addon	= LibStub("AceAddon-3.0"):GetAddon("SellJunk")
 local AceConfigRegistry = LibStub("AceConfigRegistry-3.0")
 local AceConfigDialog = LibStub("AceConfigDialog-3.0")
 
-local addonName, addonTable = ...
-local L = addonTable.L
+local L = LibStub("AceLocale-3.0"):GetLocale("SellJunk")
 local _
 
 addon.optionsFrame = {}
