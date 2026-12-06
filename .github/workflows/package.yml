@@ -22,7 +22,9 @@ jobs:
           submodules: 'true'
 
       - name: Convert translations
-        run: python po_to_lua.py ${{ github.workspace }}/locale-po
+        run: |
+          pip install polib requests wlc
+          python po_to_lua.py ${{ github.workspace }}/locale-po
         working-directory: ${{ github.workspace }}/build_utils
 
       - uses: actions/upload-artifact@v7
