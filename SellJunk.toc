@@ -39,3 +39,5 @@ libs\AceConfig-3.0\AceConfig-3.0.xml
 
 locale\locale.xml
 SellJunk.lua
+addon\config.lua
+addon\OptionTable.lua
