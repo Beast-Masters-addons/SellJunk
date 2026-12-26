@@ -29,10 +29,10 @@ addon.sellButton:SetText(L["Sell Junk"])
 addon.sellButton:SetScript("OnClick", function() SellJunk:Sell() end)
 
 -- upvalues
-local DeleteCursorItem = DeleteCursorItem
-local GetItemInfo = GetItemInfo
+local DeleteCursorItem = _G.DeleteCursorItem
+local GetItemInfo = _G.C_Item.GetItemInfo
 local PickupContainerItem = C_Container.PickupContainerItem
-local PickupMerchantItem = PickupMerchantItem
+local PickupMerchantItem = _G.PickupMerchantItem
 
 function addon:OnInitialize()
     self:RegisterChatCommand("selljunk", "HandleSlashCommands")
