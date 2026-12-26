@@ -128,7 +128,7 @@ function addon:Destroy(count)
 				-- is it grey quality item?
         local grey = item['quality'] == 0
 
-        if (grey and (not addon:isException(item))) or ((not grey) and (addon:isException(item))) then
+        if (grey and (not config:isException(item))) or ((not grey) and (config:isException(item))) then
           PickupContainerItem(bag, slot)
 					DeleteCursorItem()
           if showSpam then
