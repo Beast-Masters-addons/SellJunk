@@ -8,7 +8,8 @@ local _
 ---@type SellJunkConfig
 local config --Module is set in OnInitialize
 
-local is_classic = _G.WOW_PROJECT_ID ~= _G.WOW_PROJECT_MAINLINE
+-- Forever (Camelot) shares Mainline UI/API restrictions; do not treat it as Classic.
+local is_classic = _G.WOW_PROJECT_ID ~= _G.WOW_PROJECT_MAINLINE and _G.WOW_PROJECT_ID ~= _G.WOW_PROJECT_CAMELOT
 
 local C_Container = _G.C_Container
 if not _G.WOW_PROJECT_ID ~= _G.WOW_PROJECT_WRATH_CLASSIC then
